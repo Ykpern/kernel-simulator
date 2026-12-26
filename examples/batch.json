@@ -1,0 +1,34 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "ticks": 6,
+      "processes": [
+        {
+          "name": "a",
+          "burst": 3
+        },
+        {
+          "name": "b",
+          "burst": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "ticks": 6,
+      "processes": [
+        {
+          "name": "a",
+          "burst": 3
+        },
+        {
+          "name": "b",
+          "burst": 2
+        }
+      ]
+    }
+  }
+]
