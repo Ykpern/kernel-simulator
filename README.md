@@ -8,20 +8,27 @@ Scheduling is one aspect of a kernel that can be modelled without emulating a ma
 
 The core kernel model stores process bursts and advances simulated ticks, reporting execution and completion. The independent accounting module rotates a queue each tick, records context switches and derives per-process waiting time from completion minus burst length.
 
+### Round-robin process accounting
+
+The independent accounting simulation rotates runnable processes by one tick and calculates completion, waiting and switch counts.
+
 ```mermaid
 flowchart TD
-    A["Process bursts and ticks"]
-    B["Replay kernel process execution"]
-    C["Calculate round-robin accounting"]
-    D["Completion and switch report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Process bursts and simulation tick limit"] --> B["Initialize runnable queue"]
+    B --> C{"Ticks remaining?"}
+    C -->|No| K["Calculate wait for completed processes"]
+    C -->|Yes| D{"Runnable queue empty?"}
+    D -->|Yes| E["Append idle tick"]
+    E --> C
+    D -->|No| F["Pop next process"]
+    F --> G["Check context switch and execute one unit"]
+    G --> H{"Process finished?"}
+    H -->|Yes| I["Record completion tick"]
+    H -->|No| J["Requeue process"]
+    I --> C
+    J --> C
+    K --> L["Execution timeline, switches and idle ticks"]
 ```
-
-The two branches use the same input. `process_accounting.py` contributes its own findings to the report assembled by `kernel_replay.py`, so the results can be inspected side by side.
 
 ## Getting started
 
