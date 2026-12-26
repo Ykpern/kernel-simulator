@@ -1,12 +1,14 @@
 # Operating System Kernel Simulator
 
-[![Tests](https://github.com/Ykpern/kernel-simulator/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/kernel-simulator/actions/workflows/tests.yml)
-
 Scheduling is one aspect of a kernel that can be modelled without emulating a machine. This project concentrates on runnable processes, CPU slices and accounting.
 
-## How it works
+[![Tests](https://github.com/Ykpern/kernel-simulator/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/kernel-simulator/actions/workflows/tests.yml)
+
+## Accounting is defined by the dispatch policy
 
 The core kernel model stores process bursts and advances simulated ticks, reporting execution and completion. The independent accounting module rotates a queue each tick, records context switches and derives per-process waiting time from completion minus burst length.
+
+Context switches follow transitions between selected processes in the simulation. The model counts waiting and idle periods, but lacks memory management, interrupts and physical CPU behavior.
 
 ### Round-robin process accounting
 
@@ -30,39 +32,21 @@ flowchart TD
     K --> L["Execution timeline, switches and idle ticks"]
 ```
 
-## Getting started
+### Source paths
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+| Module | Responsibility | Code entry points |
+| --- | --- | --- |
+| [`process_kernel.py`](process_kernel.py) | Replay kernel process execution | `Kernel` |
+| [`kernel_replay.py`](kernel_replay.py) | Completion and switch report (scenario orchestration) | `base_run`, `run` |
+| [`process_accounting.py`](process_accounting.py) | Calculate round-robin accounting | `analyze` |
 
-```sh
-git clone https://github.com/Ykpern/kernel-simulator.git
-cd kernel-simulator
-```
+## Five busy ticks within a six-tick replay
 
-Run the complete example without starting a server:
-
-```sh
-python report_cli.py --input examples/scenario.json --output report.json
-```
-
-For the interactive workbench, start the local service:
-
-```sh
-python server.py --port 8000
-```
-
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
-
-## Input and sample results
+Two processes need three and two ticks. The measured utilization is 5/6, and the independent round-robin accounting reports four context switches and one idle tick.
 
 `processes` supplies names and positive bursts; `ticks` limits the run.
 
-| Field | Shape in the fixture |
-| --- | --- |
-| `ticks` | integer |
-| `processes` | array (2 items; object) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
+Input from [`examples/scenario.json`](examples/scenario.json):
 
 ```json
 {
@@ -80,79 +64,42 @@ The shipped input in `examples/scenario.json` is reproduced below.
 }
 ```
 
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
+| Measurement | Result | Report field |
 | --- | --- | --- |
-| `utilization` | Core CPU utilization | `0.8333` |
-| `engineering_analysis.context_switches` | Switches between successive executing processes | `4` |
-| `engineering_analysis.idle_ticks` | Independent idle tick count | `1` |
+| Core CPU utilization | `0.8333` | `utilization` |
+| Switches between successive executing processes | `4` | `engineering_analysis.context_switches` |
+| Independent idle tick count | `1` | `engineering_analysis.idle_ticks` |
 
-The `engineering_analysis` section comes from `process_accounting.py`. It uses the assumptions described in the implementation notes above.
+## Reproduce the simulation
 
-### Experiment
+**Runtime:** Python 3.12; no external Python packages required.
+
+```sh
+git clone https://github.com/Ykpern/kernel-simulator.git
+cd kernel-simulator
+python report_cli.py --input examples/scenario.json --output report.json
+```
+
+The report prints to stdout; `--output` also saves JSON.
+
+## Explore a different input
 
 Run a short and long process together for more ticks than their total burst; inspect idle time and context switches.
 
-## Repository map
+## Model assumptions and limits
 
-| File or directory | Responsibility |
-| --- | --- |
-| [`process_kernel.py`](process_kernel.py) | Replay kernel process execution. |
-| [`kernel_replay.py`](kernel_replay.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`process_accounting.py`](process_accounting.py) | Calculate round-robin accounting. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
+No memory protection, device drivers, system calls or actual operating-system kernel is implemented.
 
-## Local API and batch execution
+## Algorithm verification
 
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
-
-```sh
-python client.py --port 8000 --input examples/scenario.json --output report.json
-```
-
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
-
-Example of an equivalent request in PowerShell (with the server running):
-
-```powershell
-curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
-```
-
-Run several scenarios locally without HTTP:
-
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-The scenario and `process_accounting.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_process_accounting.py`](test_process_accounting.py) pins the following sample expectations (excerpt):
+[`test_process_accounting.py`](test_process_accounting.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['idle_ticks'], 1)
 self.assertEqual(len(report['completion']), 2)
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_process_kernel.py
@@ -163,6 +110,34 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+<details>
+<summary>Interactive replay — optional local interfaces</summary>
 
-No memory protection, device drivers, system calls or actual operating-system kernel is implemented.
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
+
+```sh
+python server.py --port 8000
+```
+
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
+
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
+
+```sh
+python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
+```
+
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
+
+Raw HTTP request in PowerShell:
+
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+These interfaces bind to loopback for local experimentation.
+
+</details>
